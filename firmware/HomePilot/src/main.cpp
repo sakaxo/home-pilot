@@ -1,3 +1,4 @@
+
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -7,8 +8,8 @@
 #define DHTTYPE DHT11
 
 // Wi-Fi configuration
-const char* ssid = "your_ssid"; // your ssid here
-const char* password = "your_password-here"; // your wifi password here
+const char* ssid = ".";
+const char* password = "1.122334455.code";
 
 // Django API endpoints 10.173.244.67
 const char* sensorUrl =

@@ -1,0 +1,37 @@
+flowchart LR
+    subgraph Physical["Physical layer"]
+        DHT["DHT11 temperature and humidity sensor"]
+        LDR["LDR ambient-light module"]
+        ESP["ESP32 development board"]
+        RELAY["Relay module outputs"]
+        LOAD["LED lighting and DC fan"]
+    end
+
+    subgraph Network["Local network"]
+        WIFI["Wi-Fi LAN"]
+    end
+
+    subgraph Server["Django backend host"]
+        API["Django REST API"]
+        DB[("SQLite database")]
+    end
+
+    subgraph Client["Browser"]
+        UI["Next.js / React dashboard"]
+    end
+
+    DHT -->|"digital data, GPIO 4"| ESP
+    LDR -->|"analogue light level, GPIO 32"| ESP
+    ESP -->|"relay control, GPIO 5 and GPIO 18"| RELAY
+    RELAY -->|"switched output"| LOAD
+    ESP <-->|"HTTP and JSON"| WIFI
+    WIFI <-->|"HTTP and JSON"| API
+    API <-->|"Django ORM"| DB
+    UI <-->|"HTTP and JSON"| API
+
+    classDef hardware fill:#e6f2f0,stroke:#0f766e,color:#102a2a
+    classDef software fill:#f5f8f7,stroke:#64748b,color:#172b2a
+    classDef data fill:#fdf3e5,stroke:#b45309,color:#172b2a
+    class DHT,LDR,ESP,RELAY,LOAD hardware
+    class WIFI,UI,API software
+    class DB data

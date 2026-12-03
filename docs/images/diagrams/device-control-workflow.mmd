@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant UI as Dashboard
+    participant D as Django API
+    participant DB as SQLite
+    participant E as ESP32
+    participant R as Relay outputs
+    participant L as Light and fan
+
+    U->>UI: Select on or off
+    UI->>D: PATCH /api/device/ with light_state or fan_state
+    D->>DB: Save the requested state
+    D-->>UI: 200 OK with desired and reported fields
+
+    loop Device poll, approximately every 2 seconds
+        E->>D: GET /api/device/desired/
+        D-->>E: light_state and fan_state
+        E->>R: Write GPIO 5 and GPIO 18
+        E->>D: POST /api/device/report/
+        D->>DB: Save the reported states
+        D-->>E: 200 OK
+    end
+
+    loop Dashboard poll, every 2 seconds
+        UI->>D: GET /api/device/
+        D-->>UI: Desired and reported states
+    end

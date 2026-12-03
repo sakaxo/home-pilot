@@ -1,0 +1,21 @@
+sequenceDiagram
+    autonumber
+    participant S as DHT11 and LDR
+    participant E as ESP32
+    participant D as Django API
+    participant DB as SQLite
+    participant UI as Dashboard
+
+    loop Sensor cycle, approximately every 2 seconds
+        E->>S: Read temperature, humidity and light
+        S-->>E: Values, or NaN for a failed DHT11 read
+        E->>D: POST /api/sensors/readings/
+        D->>DB: INSERT one SensorReading row
+        D-->>E: 201 Created
+    end
+
+    loop Dashboard poll, every 2 seconds
+        UI->>D: GET /api/sensors/readings/?limit=30
+        D->>DB: Query the latest values and recent history
+        D-->>UI: Grouped JSON with current value and history
+    end
