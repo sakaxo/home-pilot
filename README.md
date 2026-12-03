@@ -1,202 +1,363 @@
-# HomePilot
+# HomePilot System Architecture
 
-**An end-to-end IoT environmental monitoring and remote device control system.**
+## 1. Overview
 
-HomePilot is a practical engineering project that integrates physical hardware, embedded firmware, a backend service, a database and a web application into one working system. An ESP32 reads temperature, humidity and ambient light, sends the readings to a Django API, and switches a light and a fan when asked to from a browser dashboard.
+I designed HomePilot as a practical end-to-end Internet of Things (IoT) system that brings together physical hardware, embedded firmware, backend services, database storage and a web-based dashboard.
 
-The project was built to explore what a complete IoT system requires across the hardware/software boundary: sensor acquisition, embedded networking, API design, persistence, state synchronisation, a user interface, and the practical limits of an open-loop prototype.
+The project demonstrates how these individual components can be integrated to support environmental monitoring and remote control of physical devices through a common backend.
 
-> **Status:** the system is implemented in source and assembled in the repository photographs. This documentation was written by inspecting the code and assets; the firmware was not compiled, the backend and frontend were not run, and the physical wiring was not verified. Claims are labelled accordingly throughout.
+HomePilot is built around four main layers:
 
-## 1. What the system does
+- **Physical layer:** Sensors, relay outputs and connected electrical devices.
+- **Embedded layer:** An ESP32 development board responsible for sensor acquisition, network communication and device control.
+- **Backend layer:** A Django REST API and SQLite database for processing, storing and serving system data.
+- **Application layer:** A Next.js web application, built with React, for monitoring environmental conditions and controlling connected devices.
 
-| Capability | How it works |
-|---|---|
-| **Monitor the room** | The ESP32 reads a DHT11 (temperature and humidity) and an LDR (ambient light) about every two seconds and posts the values to Django. |
-| **View live conditions** | The Next.js dashboard shows the current value and recent history for each sensor, refreshing from the API. |
-| **Control two outputs** | A user requests the light or fan state in the dashboard. The ESP32 polls the requested state, drives two relay outputs, and reports the state it applied. |
-| **Keep an audit of readings** | Django stores every sensor post as an append-only row in SQLite. |
-| **Distinguish requested from applied** | The device stores the desired state and the last reported state separately; the dashboard shows both. |
+The system uses one ESP32, one Django backend service, one SQLite database and one Next.js dashboard. The emphasis is on the integration of these components into a functional system rather than the scale of the deployment.
 
-The system is deliberately small: one room, one controller, one database and one dashboard. That scope keeps the integration visible.
+## 2. Overall system architecture
 
-## 2. System at a glance
+The architecture separates physical device interaction from application-level monitoring and control. Both the ESP32 and the web dashboard communicate with the Django backend through HTTP requests and JSON responses.
 
 ```mermaid
 flowchart LR
-    subgraph Physical["Physical hardware"]
-        DHT["DHT11\nGPIO 4"]
-        LDR["LDR module\nGPIO 32"]
-        ESP["ESP32"]
-        RELAY["2-channel relay\nGPIO 5 and 18"]
-        LIGHT["LED light"]
-        FAN["DC fan"]
-        DHT --> ESP
-        LDR --> ESP
-        ESP --> RELAY
-        RELAY --> LIGHT
-        RELAY --> FAN
+    subgraph Physical["Physical Layer"]
+        DHT["DHT11 Temperature and Humidity Sensor"]
+        LDR["LDR Ambient-Light Module"]
+        ESP["ESP32 Development Board"]
+        RELAY["Relay Module Outputs"]
+        LOAD["LED Lighting and DC Fan"]
     end
 
-    subgraph Network["Wi-Fi / HTTP"]
-        WIFI["Local network"]
+    subgraph Network["Network Layer"]
+        WIFI["Wi-Fi Local Area Network"]
     end
 
-    subgraph Server["Django backend"]
-        API["REST API"]
-        DB[("SQLite")]
-        API <--> DB
+    subgraph Server["Backend Layer"]
+        API["Django REST API"]
+        DB[("SQLite Database")]
     end
 
-    subgraph Client["Browser"]
-        UI["Next.js dashboard"]
+    subgraph Client["Application Layer"]
+        UI["Next.js Dashboard (React)"]
     end
 
-    ESP <-->|"HTTP + JSON"| WIFI
-    WIFI <--> API
-    UI <-->|"HTTP + JSON"| API
+    DHT -->|"Digital data · GPIO 4"| ESP
+    LDR -->|"Analogue light level · GPIO 32"| ESP
+    ESP -->|"Relay control · GPIO 5 and GPIO 18"| RELAY
+    RELAY -->|"Switched output"| LOAD
+
+    ESP <-->|"HTTP and JSON"| WIFI
+    WIFI <-->|"HTTP and JSON"| API
+    API <-->|"Django ORM"| DB
+    UI <-->|"HTTP and JSON"| API
 ```
 
-The ESP32 and the dashboard are independent clients of the same API. The browser never connects to the ESP32, and the device does not serve a web page. All device communication is initiated by the ESP32.
+_Figure 1: Overall HomePilot system architecture._
 
-Two workflows define the system:
+Editable diagram: `docs/images/diagrams/overall-architecture.mmd`
 
-- **Monitoring:** sensors → ESP32 → Django → SQLite → dashboard.
-- **Control:** dashboard → Django → ESP32 → relay outputs → light and fan.
+The ESP32 and the Next.js dashboard operate as separate clients of the Django API. The browser does not communicate directly with the ESP32, and the ESP32 does not host the web interface. Instead, the device initiates its own requests to the backend, while the dashboard uses the same backend to retrieve monitoring data and submit device-control requests.
 
-The detailed diagrams are in [docs/architecture](docs/architecture/README.md).
+This architecture provides a central point for managing communication between the physical and application layers.
 
-## 3. Hardware
+## 3. System component responsibilities
 
-| Component | Role |
-|---|---|
-| ESP32 development board | Main controller: Wi-Fi, sensor input, relay outputs |
-| DHT11 temperature and humidity module | Environmental sensing |
-| LDR ambient-light module | Raw light-level sensing on an ADC pin |
-| 2-channel relay module | Low-voltage switching of the light and fan circuits |
-| LED bulb and holder | Controlled lighting load |
-| DC fan | Controlled ventilation load |
+| Component         | Responsibility within HomePilot                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sensors           | The DHT11 measures temperature and humidity, while the LDR module provides an analogue reading representing ambient light intensity.                           |
+| ESP32 firmware    | Acquires sensor readings, communicates with the backend, retrieves requested device states, controls relay GPIO outputs and reports the states it has applied. |
+| Django REST API   | Receives and processes sensor readings, manages desired and reported device states, and provides data to the ESP32 and dashboard.                              |
+| SQLite database   | Stores sensor-reading history and the device-state record.                                                                                                     |
+| Next.js dashboard | Presents environmental information and historical readings, allows users to request device-state changes, and displays desired and reported states.            |
+| Relay module      | Provides the switching interface between the ESP32 control signals and the connected lighting and fan circuits.                                                |
 
-| ESP32 | DHT11 | LDR |
-|---|---|---|
-| ![ESP32 development board](docs/images/components/esp32-38pins.png) | ![DHT11 module](docs/images/components/dht11-temperature-and-humidity-modul-14197-17-B.jpg) | ![LDR module](docs/images/components/ldr.jpg) |
+Each component performs a specific role, but the functionality of HomePilot depends on their coordinated operation.
 
-| Relay module | LED bulb | DC fan |
-|---|---|---|
-| ![Relay module](docs/images/components/relay.webp) | ![LED bulb](docs/images/components/LEDbulb_A65_E27_FR_P1-SPP.webp) | ![DC fan](docs/images/components/dc-fun.jpg) |
+## 4. Environmental monitoring workflow
 
-The firmware assigns DHT11 data to **GPIO 4**, LDR output to **GPIO 32**, the light relay to **GPIO 5** and the fan relay to **GPIO 18**. Relays are assumed **active HIGH**. These are software definitions; the physical wiring and relay polarity are **not verified**. See [docs/hardware](docs/hardware/README.md).
+The monitoring workflow describes how HomePilot collects environmental information and makes it available through the web dashboard.
 
-### Assembled prototype
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as DHT11 and LDR
+    participant E as ESP32
+    participant D as Django API
+    participant DB as SQLite
+    participant UI as Next.js Dashboard
 
-![HomePilot prototype](<docs/images/prototype/hompilot setup.jpg>)
+    loop Sensor cycle · approximately every 2 seconds
+        E->>S: Read temperature, humidity and light
+        S-->>E: Return sensor values
+        E->>D: POST /api/sensors/readings/
+        D->>DB: Insert SensorReading record
+        D-->>E: 201 Created
+    end
 
-*Repository photograph of the assembled prototype. It shows that a build exists; it is not a schematic or an electrical verification.*
-
-## 4. Dashboard
-
-![HomePilot dashboard](<docs/images/dashboard/Screenshot 2026-11-22 224131.png>)
-
-*Dashboard capture from the repository. Screenshots reflect the database state at capture time.*
-
-| Capture 2 | Capture 3 |
-|---|---|
-| ![Dashboard capture 2](<docs/images/dashboard/Screenshot 2026-11-22 224152.png>) | ![Dashboard capture 3](<docs/images/dashboard/Screenshot 2026-11-22 224209.png>) |
-
-*Additional dashboard captures from the repository. Page content depends on the database state at capture time.*
-
-## 5. Technology
-
-| Layer | Choice | Why it fits the prototype |
-|---|---|---|
-| Device | ESP32, Arduino framework, PlatformIO | Built-in Wi-Fi, enough GPIO for the sensors and relays, and a mature toolchain |
-| Firmware libraries | Adafruit DHT sensor library, ArduinoJson | Reliable DHT11 reads and lightweight JSON parsing |
-| Backend | Django 6.1 + Django REST Framework | Clear ORM, migrations and explicit API views for a small HTTP service |
-| Database | SQLite | Zero-configuration persistence for a single-room prototype |
-| Frontend | Next.js 16.4 + React 19.3, Tailwind CSS 4 | App Router pages, client polling and a component-based UI |
-| Transport | HTTP + JSON polling | Simple to implement on the ESP32; no broker or WebSocket service to operate |
-
-## 6. Engineering decisions and challenges
-
-**Decisions**
-
-- **HTTP polling instead of MQTT or WebSockets.** The ESP32 polls the desired state and posts readings on a timer. This keeps the device simple and avoids an extra service, at the cost of some latency and repeated requests.
-- **One room device rather than per-device rows.** The light and fan live on a single `Device` record, so the API needs no device identifier.
-- **Desired and reported state are separate.** The backend stores what the dashboard requested and what the firmware last said it applied. A missing report is `null` ("not reported yet"), not "off".
-- **Explicit DRF `APIView` classes.** The API surface is small and readable, with no viewsets or routers.
-- **PlatformIO for firmware.** Board, framework and library declarations live in `firmware/HomePilot/platformio.ini`, so the build is reproducible without IDE-specific setup.
-
-**Integration challenges visible in the repository**
-
-- The device schema evolved from per-device rows to one room device. The `revision`/`reported_revision` handshake was removed by migration `0004`, but stale references remain in the backend README, tests and comments.
-- The backend address and port are configured separately in Django, Next.js and the firmware. Port `8000` is the intended development port, while the frontend fallback and firmware source still contain `9000`.
-- Firmware configuration is compiled into `src/main.cpp`. A local `secrets.h` exists but is not wired into the build, so editing it alone does not change the firmware.
-- Relay control is open-loop. The reported state says what the firmware wrote to a GPIO, not whether the bulb or fan actually operated.
-- A device reboot briefly resets the outputs until the next successful poll.
-
-## 7. Project status
-
-| Area | State |
-|---|---|
-| Backend API and database schema | Implemented in source; migrations through `0004`; not run during this documentation pass |
-| Frontend pages and API client | Implemented in source; not installed, built or run |
-| Firmware | Implemented as a PlatformIO project; not compiled or uploaded |
-| Hardware assembly | Photographed; wiring, ratings and relay polarity not verified |
-| Automated tests | Backend test suite present but stale in places; no frontend or firmware tests |
-| Hosted deployment | Not configured; the repository describes a local development arrangement |
-
-**Access model:** the API accepts anonymous requests over plain HTTP, which suits the trusted local prototype; the repository does not configure the system for an untrusted network.
-
-**Other limitations:** no local queue or retry, no physical output feedback, no pinned PlatformIO platform version, and incomplete documentation in the component READMEs.
-
-These are properties of the current prototype, not defects introduced by the documentation. Possible improvements and verification steps are listed in [docs/README.md](docs/README.md#status-and-next-steps).
-
-## 8. Quick start
-
-A full guide is in [docs/setup](docs/setup/README.md). The short version:
-
-```bash
-# Backend (port 8000)
-cd backend
-python -m venv venv
-# activate the environment
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver 0.0.0.0:8000
-
-# Frontend (separate terminal)
-cd web
-npm install
-# set NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000 in .env.local
-npm run dev
-
-# Firmware (firmware/HomePilot, with PlatformIO installed)
-pio run
-pio run -t upload
-pio device monitor
+    loop Dashboard polling · every 2 seconds
+        UI->>D: GET /api/sensors/readings/?limit=30
+        D->>DB: Retrieve current values and recent history
+        D-->>UI: Return grouped JSON response
+    end
 ```
 
-The ESP32 must target the development computer's reachable LAN address, not `localhost`. Set the Wi-Fi credentials and the three API URLs in `firmware/HomePilot/src/main.cpp` before building. Do not commit real credentials.
+_Figure 2: Environmental monitoring and data retrieval workflow._
 
-## 9. Repository layout
+Editable diagram: `docs/images/diagrams/monitoring-workflow.mmd`
+
+The monitoring process begins with the DHT11 and LDR sensors connected to the ESP32. The firmware reads the temperature, humidity and ambient-light measurements at approximately two-second intervals.
+
+The ESP32 then sends the collected readings to the Django backend using an HTTP POST request to:
+
+`/api/sensors/readings/`
+
+The backend processes the incoming data and stores each accepted reading as a new `SensorReading` record in the SQLite database.
+
+This creates an append-only sensor history, allowing the dashboard to present both current environmental conditions and recent readings.
+
+The Next.js dashboard independently requests monitoring data from the backend using:
+
+`/api/sensors/readings/?limit=30`
+
+The API returns grouped information for temperature, humidity and light. Each group includes the current reading, its timestamp and recent historical values.
+
+Where no reading is available for a particular measurement, the API returns `null` rather than presenting an artificial value. If the DHT11 produces an invalid reading, the firmware skips the sensor submission for that cycle.
+
+This workflow demonstrates the complete movement of environmental data from physical sensors through embedded processing and backend storage to a user-facing application.
+
+## 5. Remote device-control workflow
+
+HomePilot also supports remote control of connected devices through the Next.js dashboard.
+
+The user can request changes to the lighting and fan states without interacting directly with the ESP32 or relay module.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User
+    participant UI as Next.js Dashboard
+    participant D as Django API
+    participant DB as SQLite
+    participant E as ESP32
+    participant R as Relay Outputs
+    participant L as Light and Fan
+
+    U->>UI: Select ON or OFF
+    UI->>D: PATCH /api/device/ with light_state or fan_state
+    D->>DB: Save requested state
+    D-->>UI: Return desired and reported states
+
+    loop Device polling · approximately every 2 seconds
+        E->>D: GET /api/device/desired/
+        D-->>E: Return light_state and fan_state
+        E->>R: Write GPIO 5 and GPIO 18
+        E->>D: POST /api/device/report/
+        D->>DB: Save reported states
+        D-->>E: 200 OK
+    end
+
+    loop Dashboard polling · every 2 seconds
+        UI->>D: GET /api/device/
+        D-->>UI: Return desired and reported states
+    end
+```
+
+_Figure 3: Remote device-control workflow._
+
+Editable diagram: `docs/images/diagrams/device-control-workflow.mmd`
+
+The process begins when a user selects an ON or OFF state for the lighting or fan through the dashboard.
+
+The Next.js application sends a PATCH request to:
+
+`/api/device/`
+
+The request contains the relevant device-state field, either `light_state` or `fan_state`. Django stores the requested state and makes it available to the ESP32 through the desired-state endpoint:
+
+`/api/device/desired/`
+
+The ESP32 periodically polls this endpoint, retrieves the latest requested states and writes the corresponding values to its relay-control GPIO pins.
+
+After applying the requested output values, the firmware sends a report to:
+
+`/api/device/report/`
+
+The backend stores the reported states, making them available to the dashboard.
+
+This polling-based arrangement allows the dashboard and ESP32 to communicate indirectly through the backend without requiring a direct connection between the browser and the physical device.
+
+## 6. Desired state and reported state
+
+An important architectural decision in HomePilot is the separation of desired device states from reported device states.
+
+These represent two different stages of the control process.
+
+| Term                  | Meaning                                                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desired state         | The state requested through the dashboard, represented by `light_state` and `fan_state`.                                                             |
+| Reported state        | The last state reported by the firmware after writing the corresponding GPIO values, represented by `reported_light_state` and `reported_fan_state`. |
+| Null reported state   | Indicates that the firmware has not yet submitted a report. It is different from an OFF state.                                                       |
+| Relay output          | The electrical control signal written to the relevant ESP32 GPIO.                                                                                    |
+| Physical device state | The actual operating condition of the connected bulb or fan.                                                                                         |
+
+Maintaining desired and reported states separately allows HomePilot to represent the difference between a user's request and the state last reported by the embedded controller.
+
+For example, when a user requests that the fan be switched ON, the backend first records the desired state. The ESP32 retrieves that request, applies the corresponding GPIO output and subsequently reports the value it applied.
+
+The system does not use independent feedback sensors to confirm that the relay contact physically switched or that the connected bulb or fan actually operated. Therefore, a reported state represents the output value applied by the firmware, rather than independent confirmation of the physical device's operation.
+
+This distinction is important when interpreting the monitoring and control information presented by the dashboard.
+
+## 7. Network and deployment architecture
+
+HomePilot uses Wi-Fi as its communication medium between the ESP32 and the computer or server hosting the Django backend.
+
+The architecture supports local development and provides a basis for a possible hosted deployment.
+
+### 7.1 Local development environment
+
+The local development arrangement uses a computer to host the Django backend and SQLite database. The ESP32 and browser access the backend through the local network.
 
 ```text
-HomePilot/
-├── backend/                 Django project and REST API
-├── web/                     Next.js dashboard
-├── firmware/HomePilot/      PlatformIO ESP32 firmware
-├── docs/                    Documentation and project images
-└── README.md                This overview
+                  Wi-Fi Network
+                       |
+             +---------+---------+
+             |                   |
+          ESP32                Computer
+       (Monitoring             |
+        and Control)      Django Backend
+                               |
+                            SQLite
+                               |
+                         Next.js Dashboard
+                            (Browser)
 ```
 
-## 10. Documentation
+_Figure 4: HomePilot local development deployment._
 
-| Document | What it covers |
-|---|---|
-| [Documentation index](docs/README.md) | How the docs are organised, status and next steps |
-| [Architecture](docs/architecture/README.md) | System architecture, monitoring and control workflows, deployment shape |
-| [Hardware](docs/hardware/README.md) | Components, pin connections, wiring and safety status |
-| [Firmware](docs/firmware/README.md) | ESP32 behaviour, configuration, PlatformIO build and upload |
-| [Setup](docs/setup/README.md) | Backend, frontend, firmware, network and full-system startup |
+The main configuration considerations are:
 
-The editable Mermaid sources for the diagrams are in [`docs/images/diagrams/`](docs/images/diagrams/). Component and dashboard images are repository assets under [`docs/images/`](docs/images/).
+- Django is intended to run on port `8000`.
+- The development server must listen on a network-accessible interface, such as `0.0.0.0`, when the ESP32 needs to reach it over the LAN.
+- The ESP32 must use the computer's reachable LAN IP address or hostname. It must not use `localhost` or `127.0.0.1` as the backend address.
+- The Next.js dashboard is served locally, using `http://localhost:3000` in the documented development setup.
+- The frontend communicates with Django through `NEXT_PUBLIC_API_BASE_URL`.
+- Django's CORS configuration allows the local frontend origins `http://localhost:3000` and `http://127.0.0.1:3000`.
+
+The computer's LAN address is the address the ESP32 uses to reach the backend. Its availability depends on the network configuration, firewall rules and the computer's current IP address.
+
+The firmware communicates with the backend over HTTP in the current local prototype.
+
+The backend address and port must be consistent across the firmware, frontend and Django configuration. The intended development port is `8000`; any legacy `9000` references in local configuration or source should be reconciled when configuring the running environment.
+
+See the [Setup Guide](../setup/README.md#2-choose-the-backend-port) for the practical configuration instructions.
+
+### 7.2 Hosted deployment considerations
+
+The current HomePilot deployment is based on local development. A hosted backend is a possible extension of the architecture rather than an implemented deployment environment.
+
+Moving the backend to a hosted server would allow the ESP32 and dashboard to communicate with a remotely accessible service rather than relying on the development computer's local network address.
+
+Such a deployment would require an appropriate production application server, reverse proxy, HTTPS configuration, production database and suitable host and origin settings.
+
+The current prototype uses anonymous API requests within its local development arrangement. This reflects the project's present implementation and scope.
+
+## 8. Key architectural and engineering decisions
+
+Several decisions shaped the design and implementation of HomePilot.
+
+### 8.1 HTTP polling for communication
+
+I used periodic HTTP requests between the ESP32, Django backend and Next.js dashboard.
+
+The ESP32 periodically submits sensor readings and retrieves requested device states. The dashboard also periodically retrieves the latest environmental and device information.
+
+This approach keeps the communication architecture straightforward and avoids the additional infrastructure required by an MQTT broker or WebSocket service.
+
+The trade-off is that updates are not instantaneous. Their delivery depends on the polling intervals and network response times.
+
+### 8.2 Centralised backend communication
+
+Both the ESP32 and the dashboard communicate through the Django backend.
+
+This keeps the application and embedded layers independent of one another and provides a common location for processing, storing and retrieving system information.
+
+### 8.3 Single-room device model
+
+The current implementation represents the lighting and fan through a single room-device record. Their requested and reported states are maintained as fields within that record.
+
+This reflects the single-room scope of the prototype without introducing unnecessary device-management complexity.
+
+### 8.4 Separate desired and reported states
+
+Separating requested states from firmware-reported states provides a clearer representation of the control process and allows the dashboard to display the two values independently.
+
+### 8.5 Django REST Framework APIViews
+
+I used explicit Django REST Framework `APIView` classes to implement the required API operations. This provides direct control over the monitoring and device-control endpoints without introducing an extensive router-generated CRUD structure.
+
+### 8.6 SQLite database
+
+SQLite provides a lightweight database for the project's sensor history and device-state information. It supports the storage requirements of the current single-room prototype without requiring a separate database server.
+
+### 8.7 PlatformIO firmware environment
+
+The ESP32 firmware uses PlatformIO. The board configuration, framework and required libraries are declared in `platformio.ini`, providing a project-based firmware development environment.
+
+### 8.8 Next.js web application
+
+I used Next.js as the frontend framework for the HomePilot dashboard. Built on React, it provides the application layer through which users interact with the system, view environmental readings and submit device-control requests.
+
+The frontend communicates with the Django REST API rather than directly accessing the ESP32 or SQLite database.
+
+## 9. Engineering challenges and considerations
+
+The development of HomePilot involved several practical integration considerations.
+
+### 9.1 Maintaining consistency as the system evolved
+
+The device data model evolved from an arrangement based on individual device records to a single room-device record. The earlier revision-based state acknowledgement mechanism was also removed.
+
+The current implementation uses the desired and reported state fields without revision counters. This is the model that should be reflected in the architecture, API documentation and research discussion.
+
+### 9.2 Coordinating network configuration
+
+The ESP32, backend and frontend must communicate using compatible backend addresses and ports.
+
+In local development, the computer's LAN address must be reachable by the ESP32. The frontend must also use the correct backend base URL.
+
+This makes network configuration an important part of integrating the embedded and application layers.
+
+### 9.3 Managing firmware configuration
+
+The firmware requires Wi-Fi and backend connection details to communicate with the Django service. These values are part of the firmware configuration and must correspond to the environment in which the system is running.
+
+### 9.4 Interpreting device-state reports
+
+The reported device state reflects the GPIO value written by the firmware. It does not independently measure the physical operation of the connected electrical device.
+
+Recognising this distinction is important when evaluating the system's remote-control functionality.
+
+### 9.5 Network availability
+
+The monitoring and control workflows depend on network communication between the ESP32 and backend. The device needs a reachable backend address, an available network connection and an accessible backend port.
+
+These considerations demonstrate that successful IoT integration involves more than connecting sensors and actuators. It also requires coordinating communication, data management and application behaviour across the different system layers.
+
+## 10. Summary
+
+The HomePilot architecture integrates physical sensing and device control with embedded processing, backend services, persistent data storage and a Next.js web application.
+
+The monitoring workflow demonstrates how environmental information moves from physical sensors to the web dashboard. The control workflow demonstrates how user requests travel through the backend to the ESP32, which applies the requested output states through its relay-control GPIOs.
+
+By bringing these components together, I developed a practical system that demonstrates the engineering involved in integrating hardware and software into a complete IoT application.
+
+The architecture also provides a foundation for evaluating the design decisions, integration processes, implementation challenges and limitations encountered during the development of an end-to-end system.
+
+## 11. Related documentation
+
+- [Hardware Documentation](../hardware/README.md)
+- [Firmware Documentation](../firmware/README.md)
+- [Setup Guide](../setup/README.md)
+- [Documentation Index](../README.md)

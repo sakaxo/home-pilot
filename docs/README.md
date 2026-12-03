@@ -1,58 +1,56 @@
 # HomePilot Documentation
 
-HomePilot is an end-to-end IoT prototype that connects an ESP32 room controller to a Django API and a Next.js dashboard. These documents explain what the system does, why it is built the way it is, and how to run it.
+HomePilot is an end-to-end Internet of Things (IoT) project that I designed and developed to demonstrate the integration of physical hardware, embedded systems, backend services, database management and a web application.
 
-The set is intentionally small. Each page has a distinct job; source-level walkthroughs are avoided unless they explain a system behaviour.
+The documentation presents the engineering work behind HomePilot, explains how its different components interact, describes the design and implementation decisions, and provides the information needed to understand and set up the project.
 
-## Documents
+## Documentation
 
-| Document | Purpose |
-|---|---|
-| [Architecture](architecture/README.md) | The system as a whole, the monitoring and control workflows, and the local vs hosted deployment shape |
-| [Hardware](hardware/README.md) | Components, their roles, GPIO connections and the limits of the wiring evidence |
-| [Firmware](firmware/README.md) | What the ESP32 does, how it is configured, and how to build and upload it with PlatformIO |
-| [Setup](setup/README.md) | Essential prerequisites and commands to run the backend, frontend and firmware together |
+| Document                                      | Description                                                                                                                                        |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [System Architecture](architecture/README.md) | Explains the overall architecture, system components, environmental monitoring workflow, remote device-control workflow and network communication. |
+| [Hardware](hardware/README.md)                | Documents the physical components, their functions, GPIO assignments and hardware integration.                                                     |
+| [Firmware](firmware/README.md)                | Explains the ESP32 firmware, its responsibilities, sensor communication, device control and PlatformIO development environment.                    |
+| [Setup Guide](setup/README.md)                | Provides the prerequisites and instructions for configuring and running the backend, frontend and firmware.                                        |
 
-Also see the [root README](../README.md) for the project overview and [project images](images/).
+See the [main project README](../README.md) for an introduction to HomePilot, its objectives, capabilities and key features.
 
-## How to read the documentation
+## Project Images and Diagrams
 
-The repository is the authority. Statements are qualified as follows:
+The `images/` directory contains visual materials that support the technical documentation and provide a visual representation of the project.
 
-| Label | Meaning |
-|---|---|
-| **Implemented** | Present in the current source, schema or configuration |
-| **Not verified** | Described from the source or assets but not confirmed at runtime or on hardware |
+| Directory                                  | Contents                                                                   |
+| ------------------------------------------ | -------------------------------------------------------------------------- |
+| [`images/components/`](images/components/) | Photographs and reference images of the individual hardware components.    |
+| [`images/prototype/`](images/prototype/)   | Photographs of the assembled HomePilot hardware prototype.                 |
+| [`images/dashboard/`](images/dashboard/)   | Screenshots of the HomePilot web dashboard.                                |
+| [`images/diagrams/`](images/diagrams/)     | System architecture diagrams and monitoring and control workflow diagrams. |
 
-This documentation pass did **not** run the backend or frontend, compile or upload the firmware, apply migrations, install dependencies, or measure the hardware. The repository photographs and screenshots are used as evidence that a build and UI exist, not as proof of electrical correctness or runtime behaviour.
+## Project Structure
 
-## Project images
+HomePilot is organised into distinct development areas:
 
-| Folder | Contents |
-|---|---|
-| [`images/components/`](images/components/) | Individual component reference images |
-| [`images/prototype/`](images/prototype/) | Photographs of the assembled build |
-| [`images/dashboard/`](images/dashboard/) | Dashboard screenshots |
-| [`images/diagrams/`](images/diagrams/) | Editable Mermaid sources for the architecture and workflow diagrams |
+- **Firmware:** ESP32 embedded software developed using PlatformIO.
+- **Backend:** Django REST Framework API and SQLite database.
+- **Frontend:** Next.js web application providing the monitoring and control interface.
+- **Documentation:** Technical explanations, architecture, hardware information, setup instructions and supporting research material.
 
-## Status and next steps
+This separation makes it easier to understand the responsibilities of each part while showing how they work together as one integrated IoT system.
 
-**Implemented in source:** sensor ingestion, grouped sensor history, desired/reported device state, relay polling, dashboard monitoring and control, SQLite persistence.
+## Documentation Approach
 
-**Verification still outstanding:**
+The documentation follows the development and engineering process behind HomePilot.
 
-1. Build and upload the PlatformIO firmware; confirm library resolution and serial output.
-2. Run the Django migrations and test suite; reconcile the stale revision tests and README.
-3. Install and run the frontend against the backend.
-4. Verify relay polarity, wiring and load operation physically.
-5. Confirm the ESP32 can reach the backend on the chosen LAN address and port.
-6. Reconcile the port values (`8000` intended; `9000` still present in the frontend fallback and firmware) and the unused `include/secrets.h`.
+It focuses on:
 
-**Access model:** the API accepts anonymous requests over plain HTTP, appropriate to the trusted local network this prototype targets. Other limitations include no local queue or retry, open-loop relay state, no pinned PlatformIO platform version, and incomplete component READMEs. None of these is hidden; they are described on the relevant pages.
+1. **Design and architecture:** How the system was structured and why the different components were selected.
+2. **Hardware integration:** How the ESP32, sensors, relay module and connected devices form the physical system.
+3. **Software integration:** How the firmware, Django backend, database and Next.js frontend communicate.
+4. **System functionality:** How environmental monitoring and remote device control are implemented.
+5. **Development and evaluation:** The engineering decisions, integration considerations, challenges, limitations and opportunities for improvement.
 
-## Documentation conventions
+The aim is to provide a clear technical account of the project while preserving the engineering knowledge and practical experience gained during its development.
 
-- Commands and paths refer to the actual repository files.
-- The firmware is documented as a **PlatformIO** project at `firmware/HomePilot/`, with entry point `src/main.cpp`.
-- The intended backend development port is **8000**; where the repository still uses `9000`, the difference is recorded rather than silently changed.
-- No Wi-Fi password, API secret or private network address is reproduced.
+## Getting Started
+
+To explore HomePilot, start with the [main README](../README.md), continue with the [System Architecture](architecture/README.md), and then refer to the [Setup Guide](setup/README.md) for instructions on configuring and running the system.

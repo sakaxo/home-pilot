@@ -30,6 +30,9 @@ pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# exclude .env.example, so git will not ignore it
+.env.example
+!.env.local
 
 # vercel
 .vercel

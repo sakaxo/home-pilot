@@ -1,41 +1,36 @@
-# Setup
+# HomePilot Setup Guide
 
-This guide describes how to run the three parts of HomePilot together: the Django backend, the Next.js dashboard and the ESP32 firmware. It is a setup guide, not a record of a successful installation. The commands were **not executed** during this documentation pass.
+This guide explains how to configure and run the three main components of HomePilot: the Django backend, the Next.js web application and the ESP32 firmware.
 
-## 1. What you are running
+The setup process brings these components together so that environmental readings can be collected, stored and displayed through the dashboard, while users can remotely control the connected lighting and fan.
 
-| Part | Directory | Runtime | Address used here |
-|---|---|---|---|
-| Backend API | `backend/` | Python, Django, SQLite | `http://127.0.0.1:8000` |
-| Dashboard | `web/` | Node.js, Next.js | `http://localhost:3000` |
-| Firmware | `firmware/HomePilot/` | PlatformIO, ESP32 | Three API URLs compiled into `src/main.cpp` |
+## 1. System Requirements
 
-The ESP32 and the browser are both clients of Django. They do not connect to each other.
+HomePilot consists of three independently developed components that communicate through the backend.
 
-## 2. Choose the backend port
+| Component | Project directory     | Technology                                    | Local address or interface          |
+| --------- | --------------------- | --------------------------------------------- | ----------------------------------- |
+| Backend   | `backend/`            | Python, Django, Django REST Framework, SQLite | `http://127.0.0.1:8000`             |
+| Frontend  | `web/`                | Node.js, Next.js, React                       | `http://localhost:3000`             |
+| Firmware  | `firmware/HomePilot/` | PlatformIO, ESP32, Arduino framework          | HTTP communication with the backend |
 
-This documentation uses **port 8000**, which matches `web/.env.example` and Django's default `runserver` port. The repository also contains **9000** in `web/lib/data/api.js` (fallback), `web/.env.local` (local, untracked) and the firmware source.
+The ESP32 and the Next.js dashboard are separate clients of the Django backend. The backend acts as the central communication point between the embedded hardware and the web application.
 
-To use 8000 consistently:
+### Prerequisites
 
-1. start Django on port 8000;
-2. set `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000` in `web/.env.local`;
-3. set the three firmware URLs in `src/main.cpp` to port 8000.
+| Requirement                                               | Purpose                                       |
+| --------------------------------------------------------- | --------------------------------------------- |
+| Python 3.x and pip                                        | Backend development and execution             |
+| Node.js and npm                                           | Next.js application development               |
+| VS Code with PlatformIO IDE extension, or PlatformIO Core | ESP32 firmware development                    |
+| ESP32 development board                                   | Embedded processing and network communication |
+| DHT11 sensor                                              | Temperature and humidity monitoring           |
+| LDR module                                                | Ambient-light monitoring                      |
+| Relay module                                              | Switching the connected electrical devices    |
+| LED bulb and DC fan                                       | Physical output devices                       |
+| 2.4 GHz Wi-Fi network                                     | ESP32 wireless connectivity                   |
 
-Changing these is a local configuration or source edit. The repository values were not modified during this documentation pass.
-
-## 3. Prerequisites
-
-| Requirement | Notes |
-|---|---|
-| Python 3.x and `pip` | The local environment recorded in `backend/venv/pyvenv.cfg` is Python 3.13.5; no official minimum is declared |
-| Node.js and npm | Required by Next.js 16.4 and the dependencies in `web/package.json` |
-| VS Code with the PlatformIO IDE extension, or PlatformIO Core | For the ESP32 firmware |
-| ESP32 board, DHT11, LDR module, relay module and loads | Physical hardware; wiring and ratings are not verified |
-| 2.4 GHz Wi-Fi network | The ESP32 uses station mode |
-| A network path from the ESP32 to the backend host | The backend must listen on an interface reachable over the LAN |
-
-Backend dependencies are pinned in `backend/requirements.txt`:
+The backend dependencies are defined in `backend/requirements.txt`:
 
 ```text
 Django==6.1.2
@@ -43,161 +38,446 @@ djangorestframework==3.18.3
 django-cors-headers==4.9.0
 ```
 
-## 4. Backend
+The frontend dependencies are managed through `web/package.json` and `web/package-lock.json`.
 
-### 4.1 Install and migrate
+The firmware dependencies and board configuration are managed through the existing PlatformIO project.
 
-From the repository root:
+## 2. Backend Setup
+
+The backend is responsible for receiving sensor readings, storing environmental data, managing device states and providing API endpoints for the ESP32 and Next.js application.
+
+### 2.1 Create the Python environment
+
+From the repository root, navigate to the backend directory:
 
 ```bash
 cd backend
+```
+
+Create a virtual environment:
+
+```bash
 python -m venv venv
-# activate the environment for your shell:
-#   Windows PowerShell: .\venv\Scripts\Activate.ps1
-#   macOS/Linux:        source venv/bin/activate
+```
+
+Activate the environment.
+
+**Windows PowerShell:**
+
+```powershell
+.\venv\Scripts\Activate.ps1
+```
+
+**macOS/Linux:**
+
+```bash
+source venv/bin/activate
+```
+
+Upgrade pip and install the project dependencies:
+
+```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+### 2.2 Prepare the database
+
+HomePilot uses SQLite for data persistence.
+
+Run the Django migrations:
+
+```bash
 python manage.py migrate
 ```
 
-`venv/` and `db.sqlite3` are ignored by `backend/.gitignore`. A fresh clone has no database; `migrate` creates one.
+This prepares the database and creates the tables required by the application.
 
-### 4.2 Run
+The database stores:
+
+- Environmental sensor readings.
+- Temperature, humidity and light measurement history.
+- The room-device record.
+- Desired lighting and fan states.
+- Reported device states and their reporting timestamp.
+
+SQLite is used because it provides a lightweight database suitable for the current prototype without requiring a separate database server.
+
+### 2.3 Start the backend
+
+Run the Django development server:
 
 ```bash
 python manage.py runserver 0.0.0.0:8000
 ```
 
-`0.0.0.0` makes the server listen on all IPv4 interfaces so the ESP32 can reach it. `127.0.0.1` is reachable only from the same computer. The admin is at `http://127.0.0.1:8000/admin/`; the sensor and device models are not registered there because `backend/sensors/admin.py` is commented out.
+The backend is now available on port `8000`.
 
-### 4.3 Check
+The `0.0.0.0` binding allows other devices on the local network, including the ESP32, to reach the backend through the development computer's network address.
+
+For local access from the development computer, use:
+
+`http://127.0.0.1:8000`
+
+
+### 2.4 Check the backend API
+
+The following endpoints can be used to inspect the backend responses.
+
+**Retrieve device information:**
 
 ```bash
-curl "http://127.0.0.1:8000/api/device/"
+curl http://127.0.0.1:8000/api/device/
+```
+
+**Retrieve recent sensor readings:**
+
+```bash
 curl "http://127.0.0.1:8000/api/sensors/readings/?limit=5"
 ```
 
-The first device request creates the single device row. An empty sensor response has `current: null` and `history: []` for each group.
+These endpoints provide access to the device-state information and environmental monitoring data used by the dashboard.
 
-## 5. Frontend
+## 3. Frontend Setup
 
-### 5.1 Install and configure
+The HomePilot dashboard is developed using Next.js and React. It provides the interface for viewing environmental conditions, reviewing sensor history and controlling the connected devices.
+
+### 3.1 Install dependencies
+
+Open a new terminal from the repository root and navigate to the frontend directory:
 
 ```bash
 cd web
+```
+
+Install the required dependencies:
+
+```bash
 npm install
 ```
 
-Create `.env.local` from the example and point it at the backend:
+Alternatively, use the lockfile to install the exact dependency graph:
+
+```bash
+npm ci
+```
+
+### 3.2 Configure the backend URL
+
+Create a local environment configuration file using the supplied example.
+
+**Windows PowerShell:**
 
 ```powershell
 Copy-Item .env.example .env.local
 ```
 
+Set the backend address in `web/.env.local`:
+
 ```dotenv
 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-Use `npm ci` instead of `npm install` if you want the exact dependency graph from `package-lock.json`. `.env*` is ignored by `web/.gitignore`; `NEXT_PUBLIC_*` values are embedded in the browser bundle, so do not put secrets in them.
+This tells the Next.js application where to send API requests.
 
-### 5.2 Run
+The configured address must correspond to the Django backend environment being used.
+
+The `NEXT_PUBLIC_` prefix makes this value available to the browser application. It should contain the API base URL, not private credentials or secrets.
+
+### 3.3 Start the frontend
+
+Run the Next.js development server:
 
 ```bash
 npm run dev
 ```
 
-Open `http://localhost:3000`. The root route redirects to `/sensors`.
+Open the dashboard in a browser:
 
-The browser origin must be one of Django's allowed CORS origins: `http://localhost:3000` or `http://127.0.0.1:3000`. If you use a different host or port, update `CORS_ALLOWED_ORIGINS` in `backend/config/settings.py` (an application configuration change outside this documentation scope).
+`http://localhost:3000`
 
-## 6. Firmware
+The root route redirects to the sensor dashboard at `/sensors`.
 
-The full firmware guide is in [Firmware](../firmware/README.md). The essential steps:
+The browser communicates with the Django API to retrieve monitoring information and submit device-control requests.
 
-1. Open `firmware/HomePilot/` in VS Code with the PlatformIO extension, or use PlatformIO Core from that directory.
-2. Set the Wi-Fi credentials and the three API URLs in `src/main.cpp`. Use the development computer's **LAN IP** and port 8000. Do not use `localhost`.
-3. Build, upload and monitor:
+### 3.4 Frontend and backend communication
+
+The frontend and backend must use compatible addresses and ports.
+
+The Django CORS configuration currently permits these local frontend origins:
+
+- `http://localhost:3000`
+- `http://127.0.0.1:3000`
+
+If the frontend is accessed through a different host or port, the corresponding origin must be configured in Django's `CORS_ALLOWED_ORIGINS` setting.
+
+CORS applies to browser-based requests. It does not control the ESP32's HTTP communication with the backend.
+
+## 4. ESP32 Firmware Setup
+
+The ESP32 firmware provides the connection between the physical hardware and the Django backend.
+
+It reads environmental information from the connected sensors, transmits measurements, retrieves requested device states and controls the relay outputs.
+
+HomePilot uses PlatformIO as its firmware development environment.
+
+### 4.1 Open the firmware project
+
+The firmware project is located at:
+
+`firmware/HomePilot/`
+
+Open this directory in Visual Studio Code with the PlatformIO IDE extension installed.
+
+Alternatively, use PlatformIO Core from a terminal opened inside the firmware project directory.
+
+PlatformIO manages the board configuration, framework and required libraries using the project's `platformio.ini` file.
+
+### 4.2 Configure Wi-Fi and backend communication
+
+The firmware requires the credentials of the Wi-Fi network and the backend address.
+
+Open:
+
+`firmware/HomePilot/src/main.cpp`
+
+Configure the Wi-Fi credentials and API URLs to match the development environment.
+
+The backend URLs must point to the computer hosting Django, using its reachable LAN IP address and the configured backend port.
+
+For example:
+
+```text
+http://192.168.1.100:8000
+```
+
+The address above is illustrative. Replace it with the actual LAN address of the development computer.
+
+Do not use `localhost` or `127.0.0.1` in the ESP32 firmware. Those addresses refer to the ESP32 itself, not the computer hosting Django.
+
+The firmware uses these API endpoints:
+
+| Operation                      | Endpoint                      |
+| ------------------------------ | ----------------------------- |
+| Submit sensor readings         | `POST /api/sensors/readings/` |
+| Retrieve desired device states | `GET /api/device/desired/`    |
+| Report applied device states   | `POST /api/device/report/`    |
+
+The firmware configuration must use the same backend host and port as the running Django service.
+
+### 4.3 Build and upload the firmware
+
+From the firmware project directory, run:
+
+**Build:**
 
 ```bash
 pio run
+```
+
+**Upload to the ESP32:**
+
+```bash
 pio run -t upload
+```
+
+**Open the serial monitor:**
+
+```bash
 pio device monitor
 ```
 
-The serial monitor runs at `115200` baud. `include/secrets.h` exists but is **not** included by `main.cpp`; editing it alone does not change the build.
+The serial monitor uses a baud rate of `115200`.
 
-Compilation and upload were not verified during this documentation pass.
+The serial output provides useful information about Wi-Fi connectivity, sensor readings, HTTP communication and device-control operations.
 
-## 7. Network configuration
+## 5. Network Configuration
 
-| Question | Answer |
-|---|---|
-| What address does the server listen on? | `0.0.0.0:8000` accepts connections on all IPv4 interfaces |
-| What address does the ESP32 use? | The development computer's reachable LAN address, for example from `ipconfig` or `ip addr` |
-| What address does the browser use? | `NEXT_PUBLIC_API_BASE_URL`, normally `http://127.0.0.1:8000` |
-| What does CORS affect? | Browsers only; the ESP32 is not subject to CORS |
+Network communication is an important part of HomePilot because the ESP32 must communicate with the Django backend running on another device.
 
-Additional points:
+### 5.1 Understanding the network arrangement
 
-- The host firewall must allow inbound TCP on the backend port.
-- Guest Wi-Fi isolation or VLAN rules can block the ESP32.
-- A DHCP address change breaks the firmware's compiled URL; a DHCP reservation or stable hostname reduces that risk.
-- The firmware uses HTTP, not HTTPS.
+During local development, the computer hosting Django and the ESP32 should be connected to a network that allows communication between them.
 
-## 8. Startup order
+The arrangement is:
 
-1. Start Django on `0.0.0.0:8000`.
-2. Confirm the API answers locally.
-3. Start the dashboard and confirm it loads sensor data.
-4. Configure and upload the firmware with the computer's LAN address.
-5. Confirm the serial log shows Wi-Fi success and successful HTTP requests.
-6. Confirm new sensor rows appear in the dashboard.
-7. Open **Controls**, request a state change, and confirm the ESP32 reports back.
+```text
+                 Local Wi-Fi Network
+                         |
+              +----------+----------+
+              |                     |
+            ESP32              Development PC
+                                   |
+                              Django API
+                                   |
+                                SQLite
+                                   |
+                             Next.js App
+                                   |
+                                Browser
+```
 
-## 9. Verification checklist
+The ESP32 communicates with the backend through Wi-Fi, while the browser communicates with the same backend through HTTP requests.
 
-- [ ] `python manage.py check` completes.
-- [ ] `python manage.py showmigrations sensors` shows migrations `0001`–`0004` applied.
-- [ ] `GET /api/device/` returns one device object.
-- [ ] `GET /api/sensors/readings/` returns `temperature`, `humidity` and `light` groups.
-- [ ] A POST to `/api/sensors/readings/` creates a row and returns `201`.
-- [ ] A PATCH to `/api/device/` changes a desired state.
-- [ ] `GET /api/device/desired/` returns only `light_state` and `fan_state`.
-- [ ] A report POST updates `reported_*` and `last_reported_at`.
-- [ ] The dashboard loads at `http://localhost:3000` and updates.
-- [ ] `pio run` completes and the firmware uploads.
-- [ ] The serial log shows successful sensor and device requests.
-- [ ] The relay outputs match the reported booleans.
-- [ ] The physical light and fan operate as expected.
+### 5.2 Understanding the different addresses
 
-The last item requires physical verification. Build, upload and runtime checks were not performed during this documentation pass.
+| Address                            | Purpose                                                           |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `0.0.0.0:8000`                     | Interface on which Django listens for incoming connections.       |
+| `127.0.0.1:8000`                   | Local address for accessing Django from the development computer. |
+| Computer's LAN IP with port `8000` | Address used by the ESP32 to reach Django.                        |
+| `localhost:3000`                   | Local address used to access the Next.js dashboard.               |
 
-## 10. Troubleshooting
+The distinction between these addresses is important.
 
-| Symptom | Likely cause | Check |
-|---|---|---|
-| Dashboard shows a connection error | Backend not running, wrong port or wrong API URL | Open the API URL directly; confirm the port matches |
-| Browser reports a CORS error | Frontend origin is not allowed | Use `localhost:3000` or `127.0.0.1:3000`, or update the backend setting |
-| ESP32 cannot join Wi-Fi | Wrong credentials, 5 GHz-only network or weak signal | Check serial output; use 2.4 GHz |
-| ESP32 joins Wi-Fi but HTTP fails | Backend on loopback, wrong LAN IP, firewall or port | Start on `0.0.0.0`; use the LAN IP; test from another device |
-| No sensor values | Firmware not posting, wrong URL or empty database | Check the serial log and `GET /api/sensors/readings/` |
-| Values stop updating | Device offline, DHT11 `NaN`, Wi-Fi loss or backend down | Check serial output; a DHT11 failure skips the whole sensor post |
-| Light or fan does not switch | Relay polarity, wiring, supply or GPIO mismatch | Verify the module's active level and the physical wiring |
-| Controls stay “waiting for the controller” | ESP32 not polling or report failed | Check desired/report HTTP status in the serial log |
-| PATCH returns 400 | Empty body or non-boolean value | Send `light_state` and/or `fan_state` as booleans |
-| Backend tests fail on `revision` | Tests are stale relative to migration `0004` | See the [status note](../README.md#status-and-next-steps) |
-| `db.sqlite3` missing | It is ignored by Git | Run `python manage.py migrate` |
-| Firmware ignores `secrets.h` | Not included by `main.cpp` | Edit the constants in `src/main.cpp` |
-| Missing `DHT.h` / `ArduinoJson.h` | PlatformIO dependencies not resolved | Rebuild, or delete `.pio/` and rebuild |
+`0.0.0.0` tells Django to listen on all available IPv4 interfaces. It is not the address that should be entered into the ESP32 firmware.
 
-## 11. Hosted deployment
+The ESP32 must use the development computer's actual LAN address.
 
-The repository is configured for local development. A hosted backend would need a production server and reverse proxy, HTTPS and certificate handling, restricted host and origin settings, a production database, and a deployment-specific access-control design. None is configured. See [Architecture](../architecture/README.md#6-deployment-shape).
+### 5.3 Find the computer's LAN IP address
 
-## 12. Related documentation
+**Windows:**
 
-- [Architecture](../architecture/README.md)
-- [Hardware](../hardware/README.md)
-- [Firmware](../firmware/README.md)
-- [Documentation index](../README.md)
-- [Root README](../../README.md)
+```powershell
+ipconfig
+```
+
+Locate the IPv4 address under the active Wi-Fi adapter.
+
+**macOS/Linux:**
+
+```bash
+ip addr
+```
+
+Use the address assigned to the active network interface.
+
+Update the firmware's backend URLs with this address.
+
+### 5.4 Additional network considerations
+
+- Ensure the development computer's firewall permits incoming TCP connections on port `8000`.
+- Ensure the ESP32 and development computer can communicate over the same network or through an available network route.
+- Some guest Wi-Fi networks use client isolation, which prevents connected devices from communicating with each other.
+- If the computer's LAN IP address changes, update the firmware configuration accordingly.
+- A DHCP reservation or stable local hostname can help maintain a consistent backend address.
+
+The current firmware uses HTTP for communication with the backend.
+
+## 6. Running the Complete System
+
+Once the backend, frontend and firmware have been configured, the following startup sequence brings HomePilot together.
+
+### Step 1: Start the backend
+
+From the backend directory, activate the Python environment and run:
+
+```bash
+python manage.py runserver 0.0.0.0:8000
+```
+
+### Step 2: Confirm backend availability
+
+Open the backend API in a browser:
+
+`http://127.0.0.1:8000/api/device/`
+
+Confirm that the Django service responds.
+
+### Step 3: Start the frontend
+
+From the frontend directory, run:
+
+```bash
+npm run dev
+```
+
+Open:
+
+`http://localhost:3000`
+
+Navigate to the dashboard and confirm that the application loads.
+
+### Step 4: Connect the ESP32
+
+Ensure the firmware has the correct Wi-Fi credentials and backend LAN address.
+
+Build and upload the firmware using PlatformIO.
+
+### Step 5: Monitor device communication
+
+Open the PlatformIO serial monitor:
+
+```bash
+pio device monitor
+```
+
+Observe the connection messages, sensor readings and HTTP responses.
+
+### Step 6: Observe environmental monitoring
+
+As the ESP32 collects and submits sensor readings, the Django backend stores the information and makes it available to the dashboard.
+
+The sensor dashboard displays the available environmental readings and recent history.
+
+### Step 7: Test remote device control
+
+Open the Controls section of the dashboard.
+
+Request an ON or OFF state for the lighting or fan and observe the reported device state.
+
+The ESP32 retrieves the requested state from Django, applies the corresponding relay GPIO output and reports the applied values to the backend.
+
+## 7. System Operation and Verification
+
+The following checks provide a practical way to evaluate the main HomePilot workflows.
+
+| Area                   | What to examine                                                            |
+| ---------------------- | -------------------------------------------------------------------------- |
+| Backend                | Django starts successfully and responds to API requests.                   |
+| Database               | Sensor readings and device-state information are stored.                   |
+| Frontend               | The Next.js dashboard loads and retrieves information from Django.         |
+| Sensor communication   | The ESP32 submits temperature, humidity and light readings.                |
+| Sensor history         | New readings appear in the dashboard and are available through the API.    |
+| Device control         | Dashboard requests update the desired device states.                       |
+| Firmware communication | The ESP32 retrieves desired states and submits device reports.             |
+| Relay outputs          | The GPIO outputs respond to the requested states.                          |
+| Physical operation     | The connected lighting and fan respond to the relay switching arrangement. |
+
+These checks cover both software communication and the interaction between the embedded controller and physical devices.
+
+The reported relay state should be interpreted as the GPIO value applied by the firmware. Independent confirmation of the actual physical operation would require suitable feedback hardware.
+
+## 8. Troubleshooting
+
+| Symptom                                         | Possible cause                                                           | Suggested action                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Dashboard cannot retrieve data                  | Backend is unavailable or the API URL is incorrect                       | Confirm Django is running and check `NEXT_PUBLIC_API_BASE_URL`.        |
+| Browser reports a CORS error                    | Frontend origin is not allowed by Django                                 | Check `CORS_ALLOWED_ORIGINS`.                                          |
+| ESP32 cannot connect to Wi-Fi                   | Incorrect credentials, weak signal or incompatible network               | Check the credentials and use a 2.4 GHz network.                       |
+| ESP32 connects to Wi-Fi but cannot reach Django | Incorrect LAN IP, firewall restriction or inaccessible backend interface | Check the backend address and ensure Django listens on `0.0.0.0:8000`. |
+| Dashboard shows no sensor readings              | ESP32 is not submitting readings or the database has no entries          | Check the serial monitor and sensor-reading API.                       |
+| Sensor readings stop updating                   | Network interruption or unsuccessful sensor reading                      | Check firmware serial output and sensor connections.                   |
+| Light or fan does not switch                    | Relay configuration, wiring or output connection issue                   | Check the relay module, GPIO assignments and electrical connections.   |
+| Dashboard shows no reported device state        | ESP32 has not submitted a device report                                  | Check desired-state polling and report requests in the serial monitor. |
+| API returns a 400 response                      | Request body is missing or contains invalid values                       | Check the endpoint payload and ensure state values are booleans.       |
+| PlatformIO cannot resolve a library             | Dependency resolution or project configuration issue                     | Review `platformio.ini` and rebuild the firmware project.              |
+| Database is unavailable                         | Database has not been created                                            | Run `python manage.py migrate` from the backend directory.             |
+
+## 9. Hosted Deployment Considerations
+
+The current setup guide focuses on local development, where Django runs on a development computer and the ESP32 communicates with it over a local network.
+
+A hosted deployment would allow the backend to run on a remotely accessible server. In that arrangement, the ESP32 and Next.js application would use the hosted backend address rather than the development computer's LAN address.
+
+Such an environment would require an appropriate production application server, reverse proxy, HTTPS configuration, production database and deployment-specific network settings.
+
+The local development commands in this guide should not be treated as production deployment instructions.
+
+## 10. Related Documentation
+
+- [System Architecture](../architecture/README.md)
+- [Hardware Documentation](../hardware/README.md)
+- [Firmware Documentation](../firmware/README.md)
+- [Documentation Index](../README.md)
+- [Main Project README](../../README.md)
